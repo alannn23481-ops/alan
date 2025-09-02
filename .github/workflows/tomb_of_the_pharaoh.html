@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tomb of the Pharaoh</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #0d1a26;
+            color: #e0e7ff;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+        }
+        #game-info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background-color: rgba(0, 0, 0, 0.5);
+            padding: 10px 20px;
+            border-radius: 10px;
+            z-index: 10;
+        }
+        #instructions {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            background-color: rgba(0, 0, 0, 0.7);
+            padding: 20px;
+            border-radius: 10px;
+            z-index: 20;
+        }
+        #message-box {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 15;
+            display: none;
+        }
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+        .modal-content {
+            background-color: #1a2a3a;
+            padding: 40px;
+            border-radius: 1rem;
+            text-align: center;
+            border: 2px solid #ffcc66;
+            max-width: 500px;
+            width: 90%;
+            position: relative;
+        }
+        .button {
+            background-color: #ffcc66;
+            color: #1a2a3a;
+            padding: 0.75rem 2rem;
+            border-radius: 9999px;
+            font-weight: 700;
+            transition: transform 0.2s, box-shadow 0.2s;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.2);
+            cursor: pointer;
+            margin-top: 20px;
+        }
+        .button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 8px rgba(0, 0, 0, 0.3);
+        }
+        .question-buttons-container {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-info">
+        <div>Time: <span id="timer-display">3:00</span></div>
+        <div>Scrolls: <span id="scrolls-display">0/3</span></div>
+    </div>
+
+    <div id="instructions">
+        <h1 class="text-3xl mb-4">Tomb of the Pharaoh</h1>
+        <p>You and your partner are trapped inside a pharaoh's tomb. You must find 3 hidden scrolls and solve their riddles to escape. The tomb is a maze, so pay attention!</p>
+        <p class="mt-4">Move the mouse to look around.</p>
+        <button id="start-button" class="button">Enter the Tomb</button>
+    </div>
+
+    <div id="message-box" class="text-xl"></div>
+
+    <div id="question-modal" class="modal hidden">
+        <div class="modal-content">
+            <h2 class="text-2xl font-bold mb-4">A Scroll Appears...</h2>
+            <p id="question-text" class="text-lg"></p>
+            <div id="question-buttons-container" class="question-buttons-container"></div>
+        </div>
+    </div>
+    
+    <script>
+        // Set up the scene, camera, and renderer
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setClearColor(0x0d1a26);
+        document.body.appendChild(renderer.domElement);
+
+        // Lights
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+        scene.add(ambientLight);
+        const pointLight = new THREE.PointLight(0xffcc66, 1, 100);
+        pointLight.position.set(0, 5, 0);
+        scene.add(pointLight);
+
+        // Player/Camera Control
+        let isMouseDown = false;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+
+        document.addEventListener('mousedown', (event) => {
+            isMouseDown = true;
+            lastMouseX = event.clientX;
+            lastMouseY = event.clientY;
+        });
+
+        document.addEventListener('mouseup', () => {
+            isMouseDown = false;
+        });
+
+        document.addEventListener('mousemove', (event) => {
+            if (isMouseDown) {
+                const deltaX = event.clientX - lastMouseX;
+                const deltaY = event.clientY - lastMouseY;
+
+                camera.rotation.y -= deltaX * 0.005;
+                camera.rotation.x -= deltaY * 0.005;
+                camera.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, camera.rotation.x));
+
+                lastMouseX = event.clientX;
+                lastMouseY = event.clientY;
+            }
+        });
+
+        // Game State
+        const questions = [
+            {
+                question: "What is the name of the Egyptian sun god?",
+                answers: ["Isis", "Horus", "Ra", "Anubis"],
+                correct: "Ra"
+            },
+            {
+                question: "What river is considered the source of life for ancient Egypt?",
+                answers: ["Tigris", "Euphrates", "Nile", "Jordan"],
+                correct: "Nile"
+            },
+            {
+                question: "Who was the female pharaoh known for her beauty and powerful reign?",
+                answers: ["Cleopatra", "Nefertiti", "Hatshepsut", "Nefertari"],
+                correct: "Cleopatra"
+            }
+        ];
+        
+        let scrollsFound = 0;
+        let timer = 180;
+        let gameActive = false;
+        let currentQuestion = null;
+
+        // Elements
+        const instructions = document.getElementById('instructions');
+        const startButton = document.getElementById('start-button');
+        const timerDisplay = document.getElementById('timer-display');
+        const scrollsDisplay = document.getElementById('scrolls-display');
+        const messageBox = document.getElementById('message-box');
+        const questionModal = document.getElementById('question-modal');
+        const questionText = document.getElementById('question-text');
+        const questionButtonsContainer = document.getElementById('question-buttons-container');
+
+        // Functions
+        function createWall(x, y, z, width, height, depth, color) {
+            const geometry = new THREE.BoxGeometry(width, height, depth);
+            const material = new THREE.MeshBasicMaterial({ color: color });
+            const wall = new THREE.Mesh(geometry, material);
+            wall.position.set(x, y, z);
+            return wall;
+        }
+
+        function createScroll(x, y, z) {
+            const geometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 32);
+            const material = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+            const scroll = new THREE.Mesh(geometry, material);
+            scroll.position.set(x, y, z);
+            return scroll;
+        }
+
+        function createTomb() {
+            // Room dimensions
+            const roomSize = 30;
+
+            // Walls
+            scene.add(createWall(0, 0, -roomSize / 2, roomSize, roomSize, 1, 0x8b4513)); // Back
+            scene.add(createWall(0, 0, roomSize / 2, roomSize, roomSize, 1, 0x8b4513));  // Front
+            scene.add(createWall(-roomSize / 2, 0, 0, 1, roomSize, roomSize, 0x8b4513)); // Left
+            scene.add(createWall(roomSize / 2, 0, 0, 1, roomSize, roomSize, 0x8b4513));  // Right
+            scene.add(createWall(0, -roomSize / 2, 0, roomSize, 1, roomSize, 0x8b4513)); // Floor
+            scene.add(createWall(0, roomSize / 2, 0, roomSize, 1, roomSize, 0x8b4513));  // Ceiling
+
+            // Scrolls at random positions within the room
+            const scrolls = [];
+            for (let i = 0; i < 3; i++) {
+                const x = Math.random() * (roomSize - 5) - (roomSize / 2 - 2.5);
+                const z = Math.random() * (roomSize - 5) - (roomSize / 2 - 2.5);
+                const scroll = createScroll(x, -roomSize / 2 + 0.5, z);
+                scene.add(scroll);
+                scrolls.push(scroll);
+            }
+            return scrolls;
+        }
+
+        const scrolls = createTomb();
+
+        // Animate
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (!gameActive) {
+                renderer.render(scene, camera);
+                return;
+            }
+
+            // Raycaster for picking up scrolls
+            const raycaster = new THREE.Raycaster();
+            const mouse = new THREE.Vector2(0, 0); // Center of the screen
+            raycaster.setFromCamera(mouse, camera);
+
+            const intersects = raycaster.intersectObjects(scrolls, true);
+            if (intersects.length > 0) {
+                const scroll = intersects[0].object;
+                if (scroll.visible) {
+                    showMessage('Press anywhere to pick up the scroll.');
+                    if (isMouseDown) {
+                        scroll.visible = false;
+                        scrollsFound++;
+                        scrollsDisplay.textContent = ${scrollsFound}/3;
+                        showMessage('You found a scroll!');
+                        
+                        if (scrollsFound === 3) {
+                            endGame(true);
+                        } else {
+                            showQuestion();
+                        }
+                    }
+                }
+            } else {
+                hideMessage();
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Game Logic
+        function startGame() {
+            instructions.style.display = 'none';
+            gameActive = true;
+
+            timer = 180;
+            scrollsFound = 0;
+            timerDisplay.textContent = '3:00';
+            scrollsDisplay.textContent = '0/3';
+            
+            // Show all scrolls again for a new game
+            scrolls.forEach(scroll => scroll.visible = true);
+
+            timerInterval = setInterval(() => {
+                timer--;
+                const minutes = Math.floor(timer / 60);
+                const seconds = timer % 60;
+                timerDisplay.textContent = ${minutes}:${seconds.toString().padStart(2, '0')};
+                if (timer <= 0) {
+                    endGame(false);
+                }
+            }, 1000);
+        }
+
+        function endGame(won) {
+            gameActive = false;
+            clearInterval(timerInterval);
+            instructions.style.display = 'block';
+            startButton.textContent = 'Play Again';
+            if (won) {
+                instructions.innerHTML = `
+                    <h2 class="text-3xl font-bold text-green-400 mb-4">Escape!</h2>
+                    <p>Congratulations! You and your partner have found all the scrolls and escaped the tomb!</p>
+                    <button id="restart-button" class="button">Play Again</button>
+                `;
+            } else {
+                instructions.innerHTML = `
+                    <h2 class="text-3xl font-bold text-red-400 mb-4">Trapped!</h2>
+                    <p>Time ran out! The tomb is sealed forever. You failed to escape.</p>
+                    <button id="restart-button" class="button">Try Again</button>
+                `;
+            }
+            document.getElementById('restart-button').addEventListener('click', startGame);
+        }
+
+        function showMessage(msg) {
+            messageBox.textContent = msg;
+            messageBox.style.display = 'block';
+        }
+
+        function hideMessage() {
+            messageBox.style.display = 'none';
+        }
+
+        function showQuestion() {
+            const questionData = questions[scrollsFound - 1];
+            if (!questionData) return;
+
+            currentQuestion = questionData;
+            questionText.textContent = currentQuestion.question;
+            questionButtonsContainer.innerHTML = '';
+            
+            currentQuestion.answers.forEach(answer => {
+                const button = document.createElement('button');
+                button.textContent = answer;
+                button.classList.add('button');
+                button.addEventListener('click', () => handleAnswer(answer));
+                questionButtonsContainer.appendChild(button);
+            });
+            questionModal.classList.remove('hidden');
+        }
+
+        function handleAnswer(selectedAnswer) {
+            if (selectedAnswer === currentQuestion.correct) {
+                showMessage('Correct! A path is cleared.');
+                questionModal.classList.add('hidden');
+            } else {
+                showMessage('Incorrect. Time is slipping away...');
+                timer -= 20; // 20-second penalty
+                updateTimerDisplay();
+            }
+        }
+        
+        // Start the animation loop when the window loads
+        window.onload = function() {
+            animate();
+        };
+
+        // Event Listeners
+        startButton.addEventListener('click', startGame);
+
+    </script>
+</body>
+</html># This is a basic workflow to help you get started with Actions
+
+name: CI
+
+# Controls when the workflow will run
+on:
+  # Triggers the workflow on push or pull request events but only for the "main" branch
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+  # Allows you to run this workflow manually from the Actions tab
+  workflow_dispatch:
+
+# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+jobs:
+  # This workflow contains a single job called "build"
+  build:
+    # The type of runner that the job will run on
+    runs-on: ubuntu-latest
+
+    # Steps represent a sequence of tasks that will be executed as part of the job
+    steps:
+      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
+      - uses: actions/checkout@v4
+
+      # Runs a single command using the runners shell
+      - name: Run a one-line script
+        run: echo Hello, world!
+
+      # Runs a set of commands using the runners shell
+      - name: Run a multi-line script
+        run: |
+          echo Add other actions to build,
+          echo test, and deploy your project.
